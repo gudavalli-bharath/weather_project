@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#071329">
+  <title>WeatherHub | Explore Weather Worldwide</title>
+  <link rel="icon" href="{{ url_for('static', filename='images/favicon.svg') }}" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body data-default-city="{{ config.DEFAULT_CITY }}" data-default-country="{{ config.DEFAULT_COUNTRY }}">
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="#" aria-label="WeatherHub home">
+        <span class="brand-mark"><i class="bi bi-cloud-sun-fill"></i></span>
+        <span><strong>WeatherHub</strong><small>Explore Weather Worldwide</small></span>
+      </a>
+      <nav class="side-nav" aria-label="Main navigation">
+        <a class="nav-link active" href="#home" aria-current="page"><i class="bi bi-house-door-fill"></i> Home</a>
+        <a class="nav-link" href="#current"><i class="bi bi-cloud-sun-fill"></i> Current Weather</a>
+        <a class="nav-link" href="#forecast"><i class="bi bi-calendar-week-fill"></i> 5-Day Forecast</a>
+        <a class="nav-link" href="#favorites"><i class="bi bi-heart-fill"></i> Favourite Cities</a>
+        <a class="nav-link" href="#about"><i class="bi bi-info-circle-fill"></i> About</a>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="globe-art" aria-hidden="true">
+          <img src="{{ url_for('static', filename='images/earth.jpg') }}" alt="">
+        </div>
+        <p>“ Better Weather<br>Better Days ”</p>
+      </div>
+    </aside>
+
+    <main class="workspace" id="home" data-view="home">
+      <header class="topbar">
+        <button class="icon-button mobile-menu" id="menuToggle" aria-label="Toggle navigation"><i class="bi bi-list"></i></button>
+        <form class="search-form" id="searchForm" role="search">
+          <label class="sr-only" for="cityInput">City</label>
+          <i class="bi bi-geo-alt-fill search-pin"></i>
+          <input id="cityInput" name="city" value="{{ config.DEFAULT_CITY }}" maxlength="100" placeholder="Search for a city" required>
+          <span class="search-divider"></span>
+          <label class="sr-only" for="countryInput">Country code</label>
+          <input id="countryInput" class="country-input" name="country" value="{{ config.DEFAULT_COUNTRY }}" maxlength="10" aria-label="Country code" placeholder="Country">
+          <button type="submit" class="search-button"><i class="bi bi-search"></i><span>Search</span></button>
+        </form>
+        <div class="topbar-actions">
+          <button class="icon-button" id="themeToggle" aria-label="Switch to light mode" title="Toggle theme"><i class="bi bi-sun-fill"></i></button>
+          <div class="clock"><span id="todayDate">Weather worldwide</span><strong id="todayTime">--:--</strong></div>
+        </div>
+      </header>
+
+      <div class="content-grid">
+        <section class="main-column" aria-label="Weather dashboard">
+          <section class="weather-hero" id="current" aria-live="polite">
+            <div class="hero-shade"></div>
+            <div class="hero-content">
+              <div class="hero-heading">
+                <div>
+                  <h1 id="heroCity">Vijayawada, <span>IN</span></h1>
+                  <p class="location-line"><i class="bi bi-geo-alt-fill"></i><span id="heroLocation">India</span></p>
+                  <p class="hero-date" id="weatherDate">Loading local weather…</p>
+                </div>
+                <span class="live-pill"><i></i> Live Weather</span>
+              </div>
+              <div class="hero-weather">
+                <div>
+                  <div class="temperature"><span id="temperature">--</span><sup>°C</sup></div>
+                  <p class="weather-description" id="description">Fetching current conditions</p>
+                  <p class="feels-line"><i class="bi bi-cloud-fill"></i> Feels like <span id="heroFeels">--</span>°C</p>
+                </div>
+                <img id="heroIcon" class="hero-weather-icon" alt="" hidden>
+              </div>
+              <p class="hero-error" id="weatherError" role="status" hidden></p>
+            </div>
+          </section>
+
+          <section class="stats-grid" aria-label="Current weather details">
+            <article class="stat-card stat-feels"><i class="bi bi-thermometer-half"></i><span>FEELS LIKE</span><strong id="statFeels">--°C</strong></article>
+            <article class="stat-card stat-humidity"><i class="bi bi-droplet-fill"></i><span>HUMIDITY</span><strong id="statHumidity">--%</strong></article>
+            <article class="stat-card stat-wind"><i class="bi bi-wind"></i><span>WIND SPEED</span><strong id="statWind">-- m/s</strong></article>
+            <article class="stat-card stat-pressure"><i class="bi bi-speedometer2"></i><span>PRESSURE</span><strong id="statPressure">-- hPa</strong></article>
+            <article class="stat-card stat-visibility"><i class="bi bi-eye-fill"></i><span>VISIBILITY</span><strong id="statVisibility">-- km</strong></article>
+          </section>
+
+          <section class="panel forecast-panel" id="forecast">
+            <div class="section-heading">
+              <h2><i class="bi bi-calendar-week-fill"></i> 5-Day Weather Forecast</h2>
+              <a class="small-action" href="#forecast">View Detailed Forecast <i class="bi bi-arrow-right"></i></a>
+            </div>
+            <div class="forecast-list" id="forecastList" aria-live="polite">
+              <div class="loading-state"><span class="spinner"></span> Loading forecast…</div>
+            </div>
+            <p class="inline-error" id="forecastError" role="status" hidden></p>
+          </section>
+
+          <section class="panel about-panel" id="about">
+            <div class="section-heading"><h2><i class="bi bi-info-circle-fill"></i> About WeatherHub</h2></div>
+            <p>WeatherHub brings real-time conditions and a five-day outlook together in one clear, easy-to-use dashboard. Search any city to explore weather worldwide.</p>
+          </section>
+        </section>
+
+        <aside class="right-column" aria-label="Saved and worldwide cities">
+          <section class="panel favorites-panel" id="favorites">
+            <div class="section-heading">
+              <h2><i class="bi bi-heart-fill heart-icon"></i> Favourite Cities</h2>
+              <button class="small-action add-city" id="addFavorite"><i class="bi bi-plus-lg"></i> Add City</button>
+            </div>
+            <div id="favoriteList" class="favorite-list" aria-live="polite">
+              <div class="loading-state"><span class="spinner"></span> Loading favourites…</div>
+            </div>
+            <a class="view-all" href="#favorites">View All Favourite Cities <i class="bi bi-arrow-right"></i></a>
+          </section>
+
+          <section class="panel world-panel">
+            <div class="section-heading">
+              <h2><i class="bi bi-globe-americas"></i> Weather around the World</h2>
+            </div>
+            <div class="world-list" id="worldList">
+              <div class="loading-state"><span class="spinner"></span> Loading world weather…</div>
+            </div>
+          </section>
+        </aside>
+      </div>
+      <footer class="app-footer">Weather data provided by OpenWeather · WeatherHub</footer>
+    </main>
+  </div>
+
+  <dialog class="favorite-dialog" id="favoriteDialog" aria-labelledby="dialogTitle">
+    <form id="favoriteForm" method="dialog">
+      <div class="dialog-heading">
+        <div><span class="dialog-icon"><i class="bi bi-heart-fill"></i></span><h2 id="dialogTitle">Add favourite city</h2></div>
+        <button class="icon-button dialog-close" type="button" id="closeDialog" aria-label="Close dialog"><i class="bi bi-x-lg"></i></button>
+      </div>
+      <label for="favoriteCity">City name</label>
+      <input id="favoriteCity" name="city" maxlength="100" required placeholder="e.g. Vijayawada">
+      <label for="favoriteCountry">Country code</label>
+      <input id="favoriteCountry" name="country" maxlength="10" required placeholder="e.g. IN">
+      <label for="favoriteNickname">Nickname <span>(optional)</span></label>
+      <input id="favoriteNickname" name="nickname" maxlength="100" placeholder="e.g. Home">
+      <p class="form-error" id="formError" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="secondary-button" id="cancelDialog">Cancel</button>
+        <button type="submit" class="primary-button" id="saveFavorite"><i class="bi bi-check2"></i> Save Favourite</button>
+      </div>
+    </form>
+  </dialog>
+  <div class="toast-region" id="toastRegion" aria-live="polite" aria-atomic="true"></div>
+  <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
+</body>
+</html>
