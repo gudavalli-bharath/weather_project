@@ -5,8 +5,19 @@ const weatherCache = new Map();
 const weatherRequests = new Map();
 const worldCities = [
   { city: "New York", country: "US", photo: "photo-1494526585095-c41746248156" },
+  { city: "Toronto", country: "CA" },
+  { city: "Mexico City", country: "MX" },
+  { city: "Sao Paulo", country: "BR" },
+  { city: "Buenos Aires", country: "AR" },
   { city: "London", country: "GB", photo: "photo-1513635269975-59663e0ac1ad" },
-  { city: "Tokyo", country: "JP", photo: "photo-1540959733332-eab4deabeeaf" }
+  { city: "Paris", country: "FR" },
+  { city: "Cairo", country: "EG" },
+  { city: "Cape Town", country: "ZA" },
+  { city: "Mumbai", country: "IN" },
+  { city: "Dubai", country: "AE" },
+  { city: "Singapore", country: "SG" },
+  { city: "Tokyo", country: "JP", photo: "photo-1540959733332-eab4deabeeaf" },
+  { city: "Sydney", country: "AU" }
 ];
 let currentLocation = {
   city: document.body.dataset.defaultCity || "Vijayawada",
@@ -15,6 +26,14 @@ let currentLocation = {
 let favorites = [];
 let editingId = null;
 let dialogReturnFocus = null;
+let locationLoadRequest = 0;
+let locationSearchTimer = null;
+let locationSearchRequest = 0;
+let locationSearchController = null;
+const locationSuggestionCache = new Map();
+let locationSuggestions = [];
+let activeLocationSuggestion = -1;
+let currentTimezoneOffset = 0;
 
 function escapeHtml(value) {
   return String(value == null ? "" : value).replace(/[&<>"']/g, (character) => ({
@@ -41,9 +60,11 @@ async function requestJson(url, options = {}) {
   try {
     response = await fetch(url, {
       ...options,
+      cache: "no-store",
       headers: { "Accept": "application/json", ...(options.headers || {}) }
     });
   } catch (error) {
+    if (error.name === "AbortError") throw error;
     throw new Error("Could not reach WeatherHub. Check your connection and try again.");
   }
   let body;
@@ -56,6 +77,160 @@ async function requestJson(url, options = {}) {
     throw new Error(body && typeof body.error === "string" ? body.error : `Request failed (${response.status}).`);
   }
   return body;
+}
+
+function closeLocationSuggestions() {
+  window.clearTimeout(locationSearchTimer);
+  locationSearchTimer = null;
+  if (locationSearchController) {
+    locationSearchController.abort();
+    locationSearchController = null;
+  }
+  locationSearchRequest += 1;
+  locationSuggestions = [];
+  activeLocationSuggestion = -1;
+  $("#locationSuggestionList").replaceChildren();
+  $("#locationSuggestionStatus").hidden = true;
+  $("#locationSuggestions").hidden = true;
+  $("#cityInput").setAttribute("aria-expanded", "false");
+  $("#cityInput").removeAttribute("aria-activedescendant");
+}
+
+function showLocationSuggestionStatus(message) {
+  $("#locationSuggestionList").replaceChildren();
+  $("#locationSuggestionStatus").textContent = message;
+  $("#locationSuggestionStatus").hidden = false;
+  $("#locationSuggestions").hidden = false;
+  $("#cityInput").setAttribute("aria-expanded", "true");
+}
+
+function renderLocationSuggestions(locations) {
+  const list = $("#locationSuggestionList");
+  const status = $("#locationSuggestionStatus");
+  list.replaceChildren();
+  locationSuggestions = locations;
+  activeLocationSuggestion = -1;
+  $("#cityInput").removeAttribute("aria-activedescendant");
+
+  if (!locations.length) {
+    showLocationSuggestionStatus("No matching cities or villages found.");
+    return;
+  }
+
+  status.hidden = true;
+  locations.forEach((location, index) => {
+    const option = document.createElement("button");
+    option.type = "button";
+    option.id = `location-option-${index}`;
+    option.className = "location-option";
+    option.setAttribute("role", "option");
+    option.setAttribute("aria-selected", "false");
+    option.dataset.locationIndex = String(index);
+
+    const details = document.createElement("span");
+    const name = document.createElement("strong");
+    name.textContent = location.name;
+    const region = document.createElement("small");
+    region.textContent = [location.state, location.country].filter(Boolean).join(", ");
+    details.append(name, region);
+
+    const icon = document.createElement("i");
+    icon.className = "bi bi-geo-alt";
+    icon.setAttribute("aria-hidden", "true");
+    option.append(details, icon);
+    list.appendChild(option);
+  });
+  $("#locationSuggestions").hidden = false;
+  $("#cityInput").setAttribute("aria-expanded", "true");
+}
+
+function setActiveLocationSuggestion(index) {
+  if (!locationSuggestions.length) return;
+  activeLocationSuggestion = (index + locationSuggestions.length) % locationSuggestions.length;
+  const options = $("#locationSuggestionList").querySelectorAll('[role="option"]');
+  options.forEach((option, optionIndex) => {
+    const selected = optionIndex === activeLocationSuggestion;
+    option.setAttribute("aria-selected", String(selected));
+    if (selected) {
+      $("#cityInput").setAttribute("aria-activedescendant", option.id);
+      option.scrollIntoView({ block: "nearest" });
+    }
+  });
+}
+
+async function fetchLocationSuggestions(query, country, requestId) {
+  const params = new URLSearchParams({ q: query, country });
+  const controller = new AbortController();
+  locationSearchController = controller;
+  try {
+    const data = await requestJson(`/api/weather/locations?${params}`, { signal: controller.signal });
+    if (requestId !== locationSearchRequest) return;
+    if (!Array.isArray(data.locations)) throw new Error("The locations response was not a list.");
+    locationSuggestionCache.set(`${country.toLowerCase()}|${query.toLowerCase()}`, {
+      at: Date.now(),
+      locations: data.locations
+    });
+    if (locationSuggestionCache.size > 50) {
+      locationSuggestionCache.delete(locationSuggestionCache.keys().next().value);
+    }
+    renderLocationSuggestions(data.locations);
+  } catch (error) {
+    if (requestId === locationSearchRequest && error.name !== "AbortError") {
+      showLocationSuggestionStatus(error.message);
+    }
+  } finally {
+    if (locationSearchController === controller) locationSearchController = null;
+  }
+}
+
+function queueLocationSuggestions() {
+  closeLocationSuggestions();
+  const query = $("#cityInput").value.trim();
+  const country = $("#countryInput").value.trim().toUpperCase();
+  if (query.length < 2) return;
+
+  const requestId = locationSearchRequest;
+  const cacheKey = `${country.toLowerCase()}|${query.toLowerCase()}`;
+  const cached = locationSuggestionCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < 5 * 60 * 1000) {
+    renderLocationSuggestions(cached.locations);
+    return;
+  }
+  if (cached) locationSuggestionCache.delete(cacheKey);
+  showLocationSuggestionStatus("Searching locations…");
+  locationSearchTimer = window.setTimeout(
+    () => fetchLocationSuggestions(query, country, requestId),
+    100
+  );
+}
+
+function selectLocationSuggestion(index) {
+  const location = locationSuggestions[index];
+  if (!location) return;
+  closeLocationSuggestions();
+  $("#countryInput").value = location.country;
+  loadLocation(location.name, location.country, {
+    lat: location.lat,
+    lon: location.lon
+  });
+}
+
+function weatherParams(location) {
+  const params = new URLSearchParams({
+    city: location.city,
+    country: location.country
+  });
+  if (Number.isFinite(location.lat) && Number.isFinite(location.lon)) {
+    params.set("lat", String(location.lat));
+    params.set("lon", String(location.lon));
+  }
+  return params;
+}
+
+function weatherCacheKey(city, country, location = null) {
+  const key = `${city.toLowerCase()}|${country.toLowerCase()}`;
+  return location && Number.isFinite(location.lat) && Number.isFinite(location.lon) ?
+    `${key}|${location.lat},${location.lon}` : key;
 }
 
 function countryName(code) {
@@ -77,16 +252,19 @@ function formatWeatherDate(timestamp, timezone) {
 }
 
 function updateClock() {
-  const now = new Date();
+  const now = new Date((Date.now() / 1000 + currentTimezoneOffset) * 1000);
   $("#todayDate").textContent = new Intl.DateTimeFormat(undefined, {
-    weekday: "long", day: "numeric", month: "short", year: "numeric"
+    weekday: "long", day: "numeric", month: "short", year: "numeric", timeZone: "UTC"
   }).format(now);
   $("#todayTime").textContent = new Intl.DateTimeFormat(undefined, {
     hour: "numeric", minute: "2-digit"
+    , timeZone: "UTC"
   }).format(now);
 }
 
 function renderCurrentWeather(data) {
+  const timezoneOffset = Number.isFinite(Number(data.timezone)) ? Number(data.timezone) : 0;
+  currentTimezoneOffset = timezoneOffset;
   $("#heroCity").innerHTML = `${escapeHtml(data.city)}, <span>${escapeHtml(data.country)}</span>`;
   $("#heroLocation").textContent = countryName(data.country);
   $("#weatherDate").textContent = formatWeatherDate(data.datetime, data.timezone);
@@ -114,11 +292,13 @@ function renderForecast(data) {
     return;
   }
   $("#forecastList").innerHTML = list.map((day, index) => {
-    const date = new Date(`${day.date}T12:00:00`);
+    const date = new Date(`${day.date}T12:00:00Z`);
     const icon = iconUrl(day.icon);
-    const dayName = new Intl.DateTimeFormat(undefined, { weekday: "short" }).format(date);
-    const dayDate = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" }).format(date);
-    const pop = Number(day.pop) > 0 ? `<p class="forecast-pop"><i class="bi bi-droplet-fill"></i> ${Math.round(Number(day.pop) * 100)}% rain</p>` : "";
+    const dayName = new Intl.DateTimeFormat(undefined, { weekday: "short", timeZone: "UTC" }).format(date);
+    const dayDate = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", timeZone: "UTC" }).format(date);
+    const probability = Number(day.pop);
+    const pop = Number.isFinite(probability) ?
+      `<p class="forecast-pop"><i class="bi bi-droplet-fill"></i> Rain chance at ${escapeHtml(day.pop_time || "forecast time")}: ${Math.round(probability * 100)}%</p>` : "";
     return `<article class="forecast-card${index === 0 ? " today" : ""}">
       <h3>${escapeHtml(dayName)}</h3><time>${escapeHtml(dayDate)}</time>
       ${icon ? `<img src="${icon}" alt="${escapeHtml(day.description)}" loading="lazy">` : ""}
@@ -128,12 +308,12 @@ function renderForecast(data) {
   }).join("");
 }
 
-async function getCurrentWeather(city, country) {
-  const key = `${city.toLowerCase()}|${country.toLowerCase()}`;
+async function getCurrentWeather(city, country, location = null) {
+  const key = weatherCacheKey(city, country, location);
   const cached = weatherCache.get(key);
-  if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached.data;
+  if (cached && Date.now() - cached.at < 5 * 60 * 1000) return cached.data;
   if (weatherRequests.has(key)) return weatherRequests.get(key);
-  const params = new URLSearchParams({ city, country });
+  const params = weatherParams({ city, country, ...(location || {}) });
   const pending = requestJson(`/api/weather/current?${params}`).then((data) => {
     weatherCache.set(key, { data, at: Date.now() });
     return data;
@@ -142,12 +322,18 @@ async function getCurrentWeather(city, country) {
   return pending;
 }
 
-async function loadLocation(city, country) {
+async function loadLocation(city, country, coordinates = null) {
   const next = { city: city.trim(), country: country.trim().toUpperCase() };
+  if (coordinates) {
+    next.lat = coordinates.lat;
+    next.lon = coordinates.lon;
+  }
   if (!next.city) {
     showToast("Enter a city name to search.", "error");
     return;
   }
+  const requestId = ++locationLoadRequest;
+  closeLocationSuggestions();
   currentLocation = next;
   $("#cityInput").value = next.city;
   $("#countryInput").value = next.country;
@@ -156,13 +342,15 @@ async function loadLocation(city, country) {
   $("#forecastList").innerHTML = '<div class="loading-state"><span class="spinner"></span> Loading forecast…</div>';
   try {
     const [current, forecast] = await Promise.all([
-      getCurrentWeather(next.city, next.country),
-      requestJson(`/api/weather/forecast?${new URLSearchParams(next)}`)
+      getCurrentWeather(next.city, next.country, next),
+      requestJson(`/api/weather/forecast?${weatherParams(next)}`)
     ]);
+    if (requestId !== locationLoadRequest) return;
     renderCurrentWeather(current);
     renderForecast(forecast);
     loadFavoriteWeather();
   } catch (error) {
+    if (requestId !== locationLoadRequest) return;
     $("#weatherError").textContent = error.message;
     $("#weatherError").hidden = false;
     $("#forecastError").textContent = error.message;
@@ -222,7 +410,9 @@ async function loadFavorites() {
 
 function renderWorldRow(city, weather) {
   const icon = iconUrl(weather.icon);
-  const photoUrl = `https://images.unsplash.com/${city.photo}?auto=format&fit=crop&w=120&h=120&q=75`;
+  const photoUrl = city.photo ?
+    `https://images.unsplash.com/${city.photo}?auto=format&fit=crop&w=120&h=120&q=75` :
+    "/static/images/hero-city.jpg";
   return `<button type="button" class="world-row" data-city="${escapeHtml(city.city)}" data-country="${escapeHtml(city.country)}">
     <img class="world-photo" src="${photoUrl}" alt="" loading="lazy">
     <span class="world-city"><strong>${escapeHtml(city.city)}, ${escapeHtml(city.country)}</strong><small>${escapeHtml(weather.description)}</small></span>
@@ -231,16 +421,26 @@ function renderWorldRow(city, weather) {
   </button>`;
 }
 
+function renderWorldError(city, error) {
+  return `<div class="world-row world-row-unavailable" role="status">
+    <img class="world-photo" src="/static/images/hero-city.jpg" alt="" loading="lazy">
+    <span class="world-city"><strong>${escapeHtml(city.city)}, ${escapeHtml(city.country)}</strong><small>${escapeHtml(error.message)}</small></span>
+    <span class="world-temp"><strong>—</strong></span>
+  </div>`;
+}
+
 async function loadWorldWeather() {
   const container = $("#worldList");
-  try {
-    const results = await Promise.all(worldCities.map(async (city) => ({
-      city, weather: await getCurrentWeather(city.city, city.country)
-    })));
-    container.innerHTML = results.map(({ city, weather }) => renderWorldRow(city, weather)).join("");
-  } catch (error) {
-    container.innerHTML = `<div class="empty-state">${escapeHtml(error.message)}</div>`;
-  }
+  const results = await Promise.all(worldCities.map(async (city) => {
+    try {
+      return { city, weather: await getCurrentWeather(city.city, city.country) };
+    } catch (error) {
+      return { city, error };
+    }
+  }));
+  container.innerHTML = results.map(({ city, weather, error }) => (
+    error ? renderWorldError(city, error) : renderWorldRow(city, weather)
+  )).join("");
 }
 
 function openFavoriteDialog(favorite = null) {
@@ -319,8 +519,39 @@ function showView(view, addHistory = true) {
 }
 
 function attachEvents() {
+  const cityInput = $("#cityInput");
+  cityInput.addEventListener("input", queueLocationSuggestions);
+  $("#countryInput").addEventListener("input", queueLocationSuggestions);
+  cityInput.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowDown" && locationSuggestions.length) {
+      event.preventDefault();
+      setActiveLocationSuggestion(activeLocationSuggestion + 1);
+    } else if (event.key === "ArrowUp" && locationSuggestions.length) {
+      event.preventDefault();
+      setActiveLocationSuggestion(
+        activeLocationSuggestion < 0 ? locationSuggestions.length - 1 : activeLocationSuggestion - 1
+      );
+    } else if (event.key === "Enter" && activeLocationSuggestion >= 0) {
+      event.preventDefault();
+      selectLocationSuggestion(activeLocationSuggestion);
+    } else if (event.key === "Escape" && !$("#locationSuggestions").hidden) {
+      event.preventDefault();
+      closeLocationSuggestions();
+    }
+  });
+  $("#locationSuggestionList").addEventListener("click", (event) => {
+    const option = event.target.closest("[data-location-index]");
+    if (option) selectLocationSuggestion(Number(option.dataset.locationIndex));
+  });
+  $("#searchArea").addEventListener("focusout", (event) => {
+    if (!$("#searchArea").contains(event.relatedTarget)) closeLocationSuggestions();
+  });
+  document.addEventListener("pointerdown", (event) => {
+    if (!event.target.closest("#searchArea")) closeLocationSuggestions();
+  });
   $("#searchForm").addEventListener("submit", (event) => {
     event.preventDefault();
+    closeLocationSuggestions();
     loadLocation($("#cityInput").value, $("#countryInput").value);
   });
   $("#addFavorite").addEventListener("click", () => openFavoriteDialog());
@@ -374,7 +605,7 @@ function init() {
   attachEvents();
   showView(window.location.hash.slice(1), false);
   updateClock();
-  window.setInterval(updateClock, 30000);
+  window.setInterval(updateClock, 1000);
   try {
     setTheme(localStorage.getItem("weatherhub-theme") || "dark");
   } catch (error) {

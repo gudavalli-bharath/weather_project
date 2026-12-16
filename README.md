@@ -2,9 +2,22 @@
 
 WeatherHub is a responsive weather dashboard built with Flask, MySQL, and the OpenWeather API. Its layout follows the supplied reference: a fixed navigation rail, city search, weather hero and metrics, five-day outlook, saved locations, and worldwide weather cards.
 
+## Project overview
+
+WeatherHub brings live weather, location search, and saved-city management together in a responsive dashboard.
+
+| | |
+|---|---|
+| **Built with** | Python, Flask, MySQL, JavaScript, HTML, and CSS |
+| **Weather data** | OpenWeather API |
+| **Maintainer** | [@gudavalli-bharath](https://github.com/gudavalli-bharath) |
+
 ## Features
 
 - Current conditions and five-day forecasts from OpenWeather (no mock weather values).
+- Fast city autocomplete from two characters, with location-specific forecasts based on selected coordinates.
+- Five-day outlook with rain probability tied to the displayed local 3-hour forecast period.
+- Live conditions in representative major cities; select any location suggestion to load its forecast.
 - Flask JSON endpoints for weather and complete favourite-city CRUD.
 - MySQL-backed saved cities, created automatically when the configured MySQL account has database-creation privileges.
 - Responsive dark/light dashboard with remembered theme preference.
@@ -69,6 +82,7 @@ All responses use JSON. Error responses have an `error` field.
 | GET | `/api/health` | Flask/MySQL status |
 | GET | `/api/weather/current?city=Vijayawada&country=IN` | Current conditions in metric units |
 | GET | `/api/weather/forecast?city=Vijayawada&country=IN` | Up to five daily summaries from the 3-hour provider forecast |
+| GET | `/api/weather/locations?q=Vijayawada&country=IN` | Up to five matching geocoded locations |
 | GET | `/api/favorites` | List saved cities |
 | GET | `/api/favorites/<id>` | Read one saved city |
 | POST | `/api/favorites` | Create a saved city |
@@ -87,7 +101,7 @@ Create/update JSON:
 
 Weather current fields: `city`, `country`, `datetime` (Unix seconds), `timezone` (seconds from UTC), `temp`, `feels_like`, `humidity`, `wind_speed` (m/s), `pressure` (hPa), `visibility` (meters), `description`, and `icon`.
 
-Forecast responses contain a `forecast` array with `date`, `temp_max`, `temp_min`, `description`, `icon`, and `pop` (probability 0–1). Forecast summaries are grouped by the provider's local-calendar timestamps.
+Forecast responses contain a `forecast` array with `date`, `temp_max`, `temp_min`, `description`, `icon`, `pop` (probability 0–1), and `pop_time` (local time). Forecast summaries are grouped by the provider's local-calendar timestamps. The description, icon, rain probability, and time refer to the same 3-hour period closest to local noon; `pop` is not a probability for the entire day. Forecasts are estimates and can change as the provider receives updated observations.
 
 Expected errors include `400` invalid input, `404` unknown city/record, `409` duplicate favourite, `429` weather provider limit, `502` provider failure, `503` missing weather configuration/database health, and `504` weather timeout.
 

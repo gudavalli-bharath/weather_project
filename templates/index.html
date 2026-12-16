@@ -37,15 +37,21 @@
     <main class="workspace" id="home" data-view="home">
       <header class="topbar">
         <button class="icon-button mobile-menu" id="menuToggle" aria-label="Toggle navigation"><i class="bi bi-list"></i></button>
-        <form class="search-form" id="searchForm" role="search">
-          <label class="sr-only" for="cityInput">City</label>
-          <i class="bi bi-geo-alt-fill search-pin"></i>
-          <input id="cityInput" name="city" value="{{ config.DEFAULT_CITY }}" maxlength="100" placeholder="Search for a city" required>
-          <span class="search-divider"></span>
-          <label class="sr-only" for="countryInput">Country code</label>
-          <input id="countryInput" class="country-input" name="country" value="{{ config.DEFAULT_COUNTRY }}" maxlength="10" aria-label="Country code" placeholder="Country">
-          <button type="submit" class="search-button"><i class="bi bi-search"></i><span>Search</span></button>
-        </form>
+        <div class="search-area" id="searchArea">
+          <form class="search-form" id="searchForm" role="search">
+            <label class="sr-only" for="cityInput">City</label>
+            <i class="bi bi-geo-alt-fill search-pin"></i>
+            <input id="cityInput" name="city" value="{{ config.DEFAULT_CITY }}" maxlength="100" placeholder="Search for a city" role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-controls="locationSuggestionList" required>
+            <span class="search-divider"></span>
+            <label class="sr-only" for="countryInput">Country code</label>
+            <input id="countryInput" class="country-input" name="country" value="{{ config.DEFAULT_COUNTRY }}" maxlength="10" aria-label="Country code" placeholder="Country">
+            <button type="submit" class="search-button"><i class="bi bi-search"></i><span>Search</span></button>
+          </form>
+          <div class="location-suggestions" id="locationSuggestions" hidden>
+            <ul id="locationSuggestionList" role="listbox" aria-label="Location suggestions"></ul>
+            <p class="location-suggestion-status" id="locationSuggestionStatus" role="status" hidden></p>
+          </div>
+        </div>
         <div class="topbar-actions">
           <button class="icon-button" id="themeToggle" aria-label="Switch to light mode" title="Toggle theme"><i class="bi bi-sun-fill"></i></button>
           <div class="clock"><span id="todayDate">Weather worldwide</span><strong id="todayTime">--:--</strong></div>
@@ -90,6 +96,7 @@
               <h2><i class="bi bi-calendar-week-fill"></i> 5-Day Weather Forecast</h2>
               <a class="small-action" href="#forecast">View Detailed Forecast <i class="bi bi-arrow-right"></i></a>
             </div>
+            <p class="forecast-note">Forecasts are estimates. Rain chance applies to the listed 3-hour period, not the whole day.</p>
             <div class="forecast-list" id="forecastList" aria-live="polite">
               <div class="loading-state"><span class="spinner"></span> Loading forecast…</div>
             </div>
@@ -118,6 +125,7 @@
             <div class="section-heading">
               <h2><i class="bi bi-globe-americas"></i> Weather around the World</h2>
             </div>
+            <p class="world-note">Live conditions in major cities. Search above for other supported places.</p>
             <div class="world-list" id="worldList">
               <div class="loading-state"><span class="spinner"></span> Loading world weather…</div>
             </div>
@@ -148,6 +156,6 @@
     </form>
   </dialog>
   <div class="toast-region" id="toastRegion" aria-live="polite" aria-atomic="true"></div>
-  <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/app.js', v='3') }}" defer></script>
 </body>
 </html>

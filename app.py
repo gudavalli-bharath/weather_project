@@ -1,6 +1,6 @@
 import logging
 
-from flask import Flask, jsonify, render_template
+from flask import Flask, jsonify, render_template, request
 
 import database
 from config import Config
@@ -15,6 +15,12 @@ def create_app(test_config=None):
         app.config.update(test_config)
     app.register_blueprint(weather_bp)
     app.register_blueprint(favorites_bp)
+
+    @app.after_request
+    def prevent_weather_response_caching(response):
+        if request.path.startswith("/api/weather/"):
+            response.headers["Cache-Control"] = "no-store, max-age=0"
+        return response
 
     @app.get("/")
     def index():
